@@ -130,18 +130,18 @@ def verify_python_helpers() -> None:
     import fold
 
     sample = (
-        "--@marker\\n"
-        "-- URLs requested:\\n"
-        "--   https://example.invalid\\n"
-        "--\\n"
-        "-- [envlog] sample\\n"
-        "local value = 1\\n"
+        "--@marker\n"
+        "-- URLs requested:\n"
+        "--   https://example.invalid\n"
+        "--\n"
+        "-- [envlog] sample\n"
+        "local value = 1\n"
     )
     cleaned = tidy.tidy(sample, preamble=False, fold_code=True)
     if "marker" in cleaned or "URLs requested" in cleaned or "local value = 1" not in cleaned:
         raise RuntimeError("The local tidy helper failed its smoke test.")
 
-    folded = fold.strip_markers("--@marker\\nreturn 1\\n")
+    folded = fold.strip_markers("--@marker\nreturn 1\n")
     if "marker" in folded or "return 1" not in folded:
         raise RuntimeError("The local fold helper failed its smoke test.")
 
