@@ -196,11 +196,15 @@
       }
       setOutput(data.output, data.outputCharacters.toLocaleString() + " CHARACTERS · " + data.outputLines.toLocaleString() + " LINES");
       addLog("Engine: " + data.detectedEngine, "ok");
-      if (data.outputMode === "partial_trace") {
-        setStatus("PARTIAL TRACE · VM NOT LIFTED", "error");
-        addLog(data.warning || "The engine returned a runtime trace, not reconstructed source.", "warn");
-        addLog("Trace contains " + data.outputLines.toLocaleString() + " lines; reconstruction is incomplete.", "warn");
-        showToast("Partial trace only — VM reconstruction did not complete.");
+      if (data.outputMode === "partial_trace" || data.outputMode === "partial_devirt") {
+        const traceOnly = data.outputMode === "partial_trace";
+        setStatus(traceOnly ? "PARTIAL TRACE · VM NOT LIFTED" : "PARTIAL LIFT · CONSTANTS MISSING", "error");
+        addLog(data.warning || "The engine returned incomplete output.", "warn");
+        if (!traceOnly && data.unresolvedConstants) {
+          addLog(data.unresolvedConstants.toLocaleString() + " unresolved constant placeholders remain.", "warn");
+        }
+        addLog("Output contains " + data.outputLines.toLocaleString() + " lines; reconstruction is incomplete.", "warn");
+        showToast(traceOnly ? "Partial trace only — VM reconstruction did not complete." : "Partial lift — some constants remain undecoded.");
       } else {
         setStatus("RECONSTRUCTED OUTPUT READY", "done");
         addLog("Reconstructed " + data.outputLines.toLocaleString() + " lines of source", "ok");
