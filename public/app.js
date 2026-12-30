@@ -195,10 +195,17 @@
         throw new Error(message);
       }
       setOutput(data.output, data.outputCharacters.toLocaleString() + " CHARACTERS · " + data.outputLines.toLocaleString() + " LINES");
-      setStatus("RECONSTRUCTION COMPLETE", "done");
       addLog("Engine: " + data.detectedEngine, "ok");
-      addLog("Reconstructed " + data.outputLines.toLocaleString() + " lines of source", "ok");
-      showToast("Deobfuscation complete.");
+      if (data.outputMode === "partial_trace") {
+        setStatus("PARTIAL TRACE · VM NOT LIFTED", "error");
+        addLog(data.warning || "The engine returned a runtime trace, not reconstructed source.", "warn");
+        addLog("Trace contains " + data.outputLines.toLocaleString() + " lines; reconstruction is incomplete.", "warn");
+        showToast("Partial trace only — VM reconstruction did not complete.");
+      } else {
+        setStatus("RECONSTRUCTED OUTPUT READY", "done");
+        addLog("Reconstructed " + data.outputLines.toLocaleString() + " lines of source", "ok");
+        showToast("Deobfuscation finished.");
+      }
     } catch (error) {
       setStatus("PROCESSING FAILED", "error");
       addLog(error.message || "Request failed", "fail");
