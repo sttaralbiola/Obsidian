@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import json
 import os
 import re
 import shutil
@@ -55,7 +56,7 @@ UNAVAILABLE_ENGINES = {
 
 
 def ensure_luraph_binaries() -> dict:
-    """Validate the bundled portable Linux Luau executables."""
+    """Validate the bundled portable Linux Luau executables by running both."""
     if not LURAPH_RUNTIME_BIN.is_dir():
         raise RuntimeError(
             "Bundled Luau runtime is missing. The portable runtime build must complete before deployment."
@@ -68,24 +69,52 @@ def ensure_luraph_binaries() -> dict:
             raise RuntimeError(
                 f"Bundled Luau runtime file is missing: {filename}. Rebuild the portable runtime."
             )
-        try:
-            executable.chmod(0o755)
-            # Detect missing ELF loaders/shared libraries before processing a script.
-            subprocess.run(
-                [str(executable)],
-                input=b"",
+        if not os.access(executable, os.X_OK):
+            raise RuntimeError(
+                f"Bundled Luau executable is missing its executable permission: {filename}."
+            )
+        resolved[filename] = str(executable)
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="obsidian-luau-check-") as temp_dir:
+            source_path = Path(temp_dir) / "smoke.luau"
+            source_path.write_text('print("OBSIDIAN_LUAU_OK")\\n', encoding="utf-8")
+
+            runtime_result = subprocess.run(
+                [resolved["luau"], str(source_path)],
                 capture_output=True,
-                timeout=5,
+                text=True,
+                timeout=10,
                 check=False,
             )
-        except subprocess.TimeoutExpired as exc:
-            raise RuntimeError(f"The bundled Luau executable did not start cleanly: {filename}") from exc
-        except OSError as exc:
-            raise RuntimeError(
-                f"The bundled Luau executable is incompatible with this Vercel runtime: "
-                f"{filename} ({exc})"
-            ) from exc
-        resolved[filename] = str(executable)
+            if runtime_result.returncode != 0 or "OBSIDIAN_LUAU_OK" not in runtime_result.stdout:
+                detail = (runtime_result.stderr or runtime_result.stdout).strip()
+                raise RuntimeError(
+                    "Bundled Luau runtime failed its smoke test: "
+                    + (detail[-500:] or f"exit code {runtime_result.returncode}")
+                )
+
+            ast_result = subprocess.run(
+                [resolved["luau-ast"], str(source_path)],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            if ast_result.returncode != 0:
+                detail = ast_result.stderr.strip() or f"exit code {ast_result.returncode}"
+                raise RuntimeError("Bundled luau-ast failed its smoke test: " + detail[-500:])
+            try:
+                ast_payload = json.loads(ast_result.stdout)
+            except json.JSONDecodeError as exc:
+                raise RuntimeError("Bundled luau-ast returned invalid JSON.") from exc
+            if "root" not in ast_payload:
+                raise RuntimeError("Bundled luau-ast output is missing its AST root.")
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"Bundled Luau smoke test timed out: {exc.cmd[0]}") from exc
+    except OSError as exc:
+        raise RuntimeError(f"Bundled Luau executable is incompatible with this Vercel runtime: {exc}") from exc
+
     return resolved
 
 
