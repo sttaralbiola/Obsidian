@@ -31,22 +31,44 @@ def ensure_build_tools() -> None:
         "g++": "gcc-c++",
     }
     missing = [package for executable, package in required.items() if shutil.which(executable) is None]
-    if not missing:
-        return
 
-    dnf = shutil.which("dnf")
-    if not dnf:
-        raise RuntimeError(
-            "The Vercel build image is missing native build tools: "
-            + ", ".join(missing)
-            + ". Install them in the build image before compiling Luau."
+    def has_static_library(compiler: str, library: str) -> bool:
+        if not shutil.which(compiler):
+            return False
+        result = subprocess.run(
+            [compiler, f"-print-file-name={library}"],
+            text=True,
+            capture_output=True,
+            check=False,
         )
+        path = result.stdout.strip()
+        return result.returncode == 0 and path != library and Path(path).is_file()
 
-    run([dnf, "install", "-y", *missing])
+    static_packages = []
+    if not has_static_library("gcc", "libc.a") or not has_static_library("gcc", "libm.a"):
+        static_packages.append("glibc-static")
+    if not has_static_library("g++", "libstdc++.a"):
+        static_packages.append("libstdc++-static")
+
+    packages = list(dict.fromkeys([*missing, *static_packages]))
+    if packages:
+        dnf = shutil.which("dnf")
+        if not dnf:
+            raise RuntimeError(
+                "The Vercel build image is missing native build packages: "
+                + ", ".join(packages)
+                + ". Install them in the build image before compiling Luau."
+            )
+        run([dnf, "install", "-y", *packages])
 
     still_missing = [name for name in required if shutil.which(name) is None]
     if still_missing:
         raise RuntimeError("Build tools remain unavailable after installation: " + ", ".join(still_missing))
+
+    if not has_static_library("gcc", "libc.a") or not has_static_library("gcc", "libm.a"):
+        raise RuntimeError("The C static runtime libraries are still missing after package installation.")
+    if not has_static_library("g++", "libstdc++.a"):
+        raise RuntimeError("The C++ static runtime library is still missing after package installation.")
 
 
 def verify_runtime() -> None:
