@@ -128,6 +128,49 @@ def verify_python_helpers() -> None:
 
     import tidy
     import fold
+    from obfuscators.luraph_v14 import vmmap as v14_vmmap
+
+    # Keep the V14 mapper contract aligned with the shared V15 lifter.
+    factory = {
+        "type": "AstExprFunction",
+        "args": [],
+        "body": {"type": "AstStatBlock", "body": []},
+    }
+    mapper_sample = {
+        "type": "AstStatBlock",
+        "body": [{
+            "type": "AstStatAssign",
+            "vars": [{
+                "type": "AstExprIndexExpr",
+                "expr": {"type": "AstExprLocal", "local": {"name": "factory_table"}},
+                "index": {"type": "AstExprConstantNumber", "value": 60.0},
+            }],
+            "values": [factory],
+        }],
+    }
+    assignments = v14_vmmap.ctor_assignments(mapper_sample)
+    if (b"factory_table", 60) not in assignments:
+        raise RuntimeError("The V14 mapper failed its constructor-assignment smoke test.")
+
+    outer_param = {"name": "state", "location": "0,0"}
+    outer_local = {"name": "cache", "location": "1,0"}
+    nested_factory = {
+        "type": "AstExprFunction",
+        "args": [],
+        "body": {"type": "AstStatBlock", "body": []},
+    }
+    outer_function = {
+        "type": "AstExprFunction",
+        "args": [outer_param],
+        "body": {"type": "AstStatBlock", "body": [{
+            "type": "AstStatLocal",
+            "vars": [outer_local],
+            "values": [nested_factory],
+        }]},
+    }
+    enclosing = v14_vmmap.outer_decls(outer_function, nested_factory)
+    if set(enclosing) != {"0,0", "1,0"}:
+        raise RuntimeError("The V14 mapper failed its enclosing-declarations smoke test.")
 
     sample = (
         "--@marker\n"
