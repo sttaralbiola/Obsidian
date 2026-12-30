@@ -1,5 +1,8 @@
 import asyncio
 import logging
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -73,6 +76,25 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     return response
+
+
+@app.get("/api/runtime-check")
+async def runtime_check():
+    checks = {}
+    for name in ("node", "nodejs", "python3", "python", "dotnet", "lua", "luajit"):
+        path = shutil.which(name)
+        checks[name] = path
+    for name in ("node", "python3", "dotnet", "lua"):
+        exe = checks.get(name)
+        if exe:
+            try:
+                p = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=3)
+                checks[name + "_version"] = (p.stdout or p.stderr).strip()[:160]
+            except Exception as exc:
+                checks[name + "_version"] = type(exc).__name__
+    checks["public_dir_exists"] = PUBLIC_DIR.is_dir()
+    checks["platform"] = os.uname().sysname
+    return checks
 
 
 @app.get("/api/health")
