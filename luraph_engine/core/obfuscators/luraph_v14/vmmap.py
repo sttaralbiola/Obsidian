@@ -452,6 +452,88 @@ def _outer_captures(info):
     return out
 
 
+
+
+def _fix_int(value):
+    """Normalize integral AST numbers so numeric constructor keys match dumps."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
+def ctor_assignments(root):
+    """Find function values assigned into named captured tables.
+
+    The shared V15 lifter calls this mapper helper when matching runtime
+    constructor tables to their source-level closure factories.
+    """
+    out = {}
+
+    def visit(node):
+        if isinstance(node, dict):
+            if node.get("type") == "AstStatAssign":
+                for var, value in zip(node.get("vars", []), node.get("values", [])):
+                    value = unwrap(value)
+                    var = unwrap(var)
+                    if not isinstance(value, dict) or value.get("type") != "AstExprFunction":
+                        continue
+                    if not isinstance(var, dict) or var.get("type") != "AstExprIndexExpr":
+                        continue
+
+                    base = local_name(var.get("expr"))
+                    index = unwrap(var.get("index"))
+                    if not base or not isinstance(index, dict):
+                        continue
+
+                    if index.get("type") == "AstExprConstantNumber":
+                        key = _fix_int(index.get("value"))
+                    elif index.get("type") == "AstExprConstantString":
+                        key = index.get("value")
+                        if not isinstance(key, str):
+                            continue
+                        key = key.encode("latin-1")
+                    else:
+                        continue
+
+                    out.setdefault((base.encode("latin-1"), key), value)
+
+            for child in node.values():
+                visit(child)
+        elif isinstance(node, list):
+            for child in node:
+                visit(child)
+
+    visit(root)
+    return out
+
+
+def outer_decls(root, target):
+    """Return declarations in enclosing functions for a nested VM closure."""
+    found = {}
+
+    def visit(node, stack):
+        if isinstance(node, dict):
+            pushed = node.get("type") == "AstExprFunction"
+            if pushed:
+                stack.append(node)
+
+            if node is target:
+                for function in stack[:-1]:
+                    found.update(_decls_in(function))
+
+            for child in node.values():
+                visit(child, stack)
+
+            if pushed:
+                stack.pop()
+        elif isinstance(node, list):
+            for child in node:
+                visit(child, stack)
+
+    visit(root, [])
+    return found
+
+
 if __name__ == "__main__":
     src = sys.argv[1]
     root = load_ast(src)
