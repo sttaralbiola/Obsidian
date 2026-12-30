@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-_MARKERS = re.compile(r"--@\\S*\\n?")
+_MARKERS = re.compile(r"--@\S*\n?")
 
 
 def strip_markers(text: str) -> str:
@@ -17,7 +17,7 @@ def strip_markers(text: str) -> str:
 
 def strip_preamble(text: str) -> str:
     """Remove the Luraph environment-probe prefix when it is present."""
-    lines = text.split("\\n")
+    lines = text.split("\n")
     cut = 0
     for index, line in enumerate(lines[:120]):
         if (
@@ -26,7 +26,7 @@ def strip_preamble(text: str) -> str:
         ):
             cut = index + 1
     if cut:
-        return "\\n".join(lines[cut:]).lstrip("\\n")
+        return "\n".join(lines[cut:]).lstrip("\n")
     return text
 
 
@@ -35,7 +35,7 @@ def strip_annotations(text: str) -> str:
     clean: list[str] = []
     in_url_list = False
 
-    for line in text.split("\\n"):
+    for line in text.split("\n"):
         trimmed = line.strip()
 
         if (
@@ -60,13 +60,13 @@ def strip_annotations(text: str) -> str:
             or trimmed.startswith("-- condition:")
             or trimmed.startswith("-- loadstring() of")
             or trimmed.startswith("-- run status:")
-            or re.match(r"^--\\s*\\d+\\s+statements recorded", trimmed)
+            or re.match(r"^--\s*\d+\s+statements recorded", trimmed)
         ):
             continue
 
         clean.append(line)
 
-    return "\\n".join(clean).lstrip("\\n")
+    return "\n".join(clean).lstrip("\n")
 
 
 def space(text: str) -> str:
