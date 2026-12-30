@@ -567,10 +567,20 @@ def run(job, engine_version="v15"):
         with open(dpath, encoding="utf-8", errors="replace") as f:
             lifted = f.read()
         nil_calls = lifted.count("(nil)(")
-        if nil_calls < 50 or nil_calls * 100 < lifted.count("\n"):
+        unresolved_constants = lifted.count("constant not decoded")
+        line_count = max(1, lifted.count("\n"))
+        # V14 frequently renders a failed lazy-constant lookup as
+        # (nil --[[ constant not decoded ]])[index](...), not "(nil)(".
+        # The old guard missed this indexed form and returned thousands of
+        # unreadable VM-dispatch statements as if they were reconstructed Lua.
+        unresolved_limit = max(50, line_count // 100)
+        if nil_calls < 50 and unresolved_constants < unresolved_limit:
             return dpath
-        print("[!] the devirtualized output is broken (%d calls of nil); writing the behaviour trace "
-              "instead" % nil_calls, file=sys.stderr)
+        print(
+            "[!] the devirtualized output is incomplete (%d nil calls, %d unresolved constants); "
+            "writing the behaviour trace instead" % (nil_calls, unresolved_constants),
+            file=sys.stderr,
+        )
         if not job.debug:
             os.remove(dpath)
         write_trace()
