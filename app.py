@@ -78,7 +78,7 @@ def ensure_luraph_binaries() -> dict:
     try:
         with tempfile.TemporaryDirectory(prefix="obsidian-luau-check-") as temp_dir:
             source_path = Path(temp_dir) / "smoke.luau"
-            source_path.write_text('print("OBSIDIAN_LUAU_OK")\\n', encoding="utf-8")
+            source_path.write_text('print("OBSIDIAN_LUAU_OK")\n', encoding="utf-8")
 
             runtime_result = subprocess.run(
                 [resolved["luau"], str(source_path)],
