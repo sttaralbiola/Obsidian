@@ -66,7 +66,7 @@ def verify_runtime() -> None:
 
     with tempfile.TemporaryDirectory(prefix="obsidian-luau-smoke-") as temp_dir:
         source = Path(temp_dir) / "smoke.luau"
-        source.write_text('print("OBSIDIAN_LUAU_OK")\\n', encoding="utf-8")
+        source.write_text('print("OBSIDIAN_LUAU_OK")\n', encoding="utf-8")
 
         result = subprocess.run(
             [str(luau), str(source)],
