@@ -1,0 +1,69 @@
+name: Build portable Luau runtime
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "luraph_engine/build_luau.py"
+      - ".github/workflows/build-luau.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: portable-luau-main
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: true
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build git
+
+      - name: Build patched Luau executables
+        run: |
+          python3 luraph_engine/build_luau.py --portable --jobs 2
+
+      - name: Verify static linking and smoke-test both programs
+        shell: bash
+        run: |
+          set -euo pipefail
+          for binary in luraph_engine/bin/luau luraph_engine/bin/luau-ast; do
+            test -x "$binary"
+            if ldd "$binary" 2>&1 | grep -q "not a dynamic executable"; then
+              echo "Static executable verified: $binary"
+            else
+              echo "Expected a statically linked binary: $binary"
+              ldd "$binary" || true
+              exit 1
+            fi
+          done
+
+          printf 'print("OBSIDIAN_LUAU_OK")\n' > /tmp/obsidian-luau-smoke.luau
+          luraph_engine/bin/luau /tmp/obsidian-luau-smoke.luau | grep -q "OBSIDIAN_LUAU_OK"
+          luraph_engine/bin/luau-ast /tmp/obsidian-luau-smoke.luau > /tmp/obsidian-luau-ast.json
+          python3 -c 'import json; d=json.load(open("/tmp/obsidian-luau-ast.json")); assert "root" in d'
+          echo "Both Luau executables passed."
+
+      - name: Commit portable runtime binaries
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add luraph_engine/bin/luau luraph_engine/bin/luau-ast
+          if git diff --cached --quiet; then
+            echo "Portable binaries are already up to date."
+            exit 0
+          fi
+          git commit -m "Add statically linked Luau runtime binaries"
+          git push origin HEAD:main
