@@ -1,9 +1,16 @@
 import asyncio
+import hashlib
 import logging
 import os
+import re
 import shutil
 import subprocess
+import sys
+import tempfile
+import threading
+import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -19,46 +26,173 @@ BASE_DIR = Path(__file__).resolve().parent
 PUBLIC_DIR = BASE_DIR / "public"
 MAX_SOURCE_CHARS = 800_000
 MAX_OUTPUT_CHARS = 2_500_000
+LURAPH_ROOT = BASE_DIR / "luraph_engine"
+LURAPH_CORE = LURAPH_ROOT / "core"
+LURAPH_RUNTIME_BIN = Path(tempfile.gettempdir()) / "obsidian-luau-bin"
+LURAPH_REPO_COMMIT = "337d9563202559c092a7a9618c4ac284aceae385"
+LURAPH_BINARY_SPECS = {
+    "luau": "988282e751cebea649d38692fc28b2131b252112",
+    "luau-ast": "9f38462280f01e97f6299491c5f36c9acc44fe55",
+}
+_luraph_binary_lock = threading.Lock()
 
 ENGINE_CATALOG = [
     {"id": "auto", "label": "Auto detect", "status": "available"},
     {"id": "v2", "label": "MoonSec V2", "status": "available"},
     {"id": "v3", "label": "MoonSec V3 / Federal V3", "status": "available"},
-    {"id": "luraph-v14-7", "label": "Luraph V14.7", "status": "unavailable"},
-    {"id": "luraph-v14-8", "label": "Luraph V14.8", "status": "unavailable"},
-    {"id": "luraph-v14-9", "label": "Luraph V14.9", "status": "unavailable"},
-    {"id": "luraph-v15", "label": "Luraph V15 / V15.1", "status": "unavailable"},
+    {"id": "luraph-v14-7", "label": "Luraph V14.7", "status": "available"},
+    {"id": "luraph-v14-8", "label": "Luraph V14.8 (experimental)", "status": "experimental"},
+    {"id": "luraph-v14-9", "label": "Luraph V14.9 (experimental)", "status": "experimental"},
+    {"id": "luraph-v15", "label": "Luraph V15 / V15.1", "status": "available"},
     {"id": "prometheus", "label": "Prometheus", "status": "unavailable"},
     {"id": "ironbrew2", "label": "IronBrew 2", "status": "unavailable"},
 ]
 
 UNAVAILABLE_ENGINES = {
-    "luraph-v14-7": (
-        "Luraph V14.7 is listed in the engine catalog but is not installed in this Vercel build. "
-        "Its available implementation depends on a Node.js and Python tracing stack with native Luau tooling."
-    ),
-    "luraph-v14-8": (
-        "Luraph V14.8 is listed in the engine catalog but is not installed in this Vercel build. "
-        "Its available implementation depends on a Node.js and Python tracing stack with native Luau tooling."
-    ),
-    "luraph-v14-9": (
-        "Luraph V14.9 is listed in the engine catalog but is not installed in this Vercel build. "
-        "Its available implementation depends on a Node.js and Python tracing stack with native Luau tooling."
-    ),
-    "luraph-v15": (
-        "Luraph V15 / V15.1 is listed in the engine catalog but is not installed in this Vercel build. "
-        "Its implementation needs Node.js, Python, Linux Luau binaries and a longer-running tracing pipeline."
-    ),
     "prometheus": (
         "Prometheus is listed in the engine catalog but is not installed in this Vercel build. "
-        "The available research pipeline requires a Lua 5.1/LuaJIT runtime and has optional dynamic tracing; "
-        "that tracing is not enabled on this multi-user endpoint."
+        "Its available research pipeline still needs validation and runtime isolation before activation."
     ),
     "ironbrew2": (
-        "IronBrew 2 is listed in the engine catalog but is not installed in this Vercel build. "
-        "The available implementation is a .NET/C# application and has not been ported to this runtime."
+        "IronBrew 2 is listed in the engine catalog but the Linux .NET runner has not been built for this deployment."
     ),
 }
+
+
+
+def _git_blob_sha1(data: bytes) -> str:
+    header = f"blob {len(data)}\0".encode("ascii")
+    return hashlib.sha1(header + data).hexdigest()
+
+
+def ensure_luraph_binaries() -> dict:
+    """Fetch pinned Linux Luau tools into writable /tmp and verify Git blob hashes."""
+    LURAPH_RUNTIME_BIN.mkdir(parents=True, exist_ok=True)
+    resolved = {}
+    with _luraph_binary_lock:
+        for filename, expected_sha in LURAPH_BINARY_SPECS.items():
+            destination = LURAPH_RUNTIME_BIN / filename
+            valid = False
+            if destination.is_file():
+                try:
+                    valid = _git_blob_sha1(destination.read_bytes()) == expected_sha
+                except OSError:
+                    valid = False
+            if not valid:
+                url = (
+                    "https://raw.githubusercontent.com/ServerDeadd/"
+                    "Luraph-v15.1-Deobfuscator/"
+                    f"{LURAPH_REPO_COMMIT}/bin/{filename}"
+                )
+                try:
+                    request = urllib.request.Request(
+                        url,
+                        headers={"User-Agent": "Obsidian-Lua-Analysis/1.0"},
+                    )
+                    with urllib.request.urlopen(request, timeout=25) as response:
+                        data = response.read(9_000_000)
+                except Exception as exc:
+                    raise RuntimeError(
+                        f"Could not download the pinned Luau {filename} runtime: {type(exc).__name__}"
+                    ) from exc
+                if _git_blob_sha1(data) != expected_sha:
+                    raise RuntimeError(f"Integrity check failed for Luau runtime binary: {filename}")
+                temporary = destination.with_suffix(".download")
+                temporary.write_bytes(data)
+                temporary.chmod(0o755)
+                os.replace(temporary, destination)
+            else:
+                destination.chmod(0o755)
+            resolved[filename] = str(destination)
+    return resolved
+
+
+def run_luraph_deobfuscation(source: str, version: str) -> str:
+    """Run the bundled Python Luraph pipeline with its offline Luau runtime."""
+    if not LURAPH_CORE.is_dir() or not (LURAPH_ROOT / "runtime" / "envlog.luau").is_file():
+        raise RuntimeError("Luraph engine source files are missing from this deployment.")
+
+    ensure_luraph_binaries()
+    core_path = str(LURAPH_CORE)
+    if core_path not in sys.path:
+        sys.path.insert(0, core_path)
+
+    import harness as luraph_harness
+    from obfuscators.base import Job
+    from obfuscators.luraph_v15 import driver as luraph_driver
+    from obfuscators.luraph_v15 import restore_header_newline
+
+    luraph_harness.BIN = str(LURAPH_RUNTIME_BIN)
+    os.environ.setdefault("DEVIRT_ROUND_BUDGET", "200")
+    os.environ.setdefault("DEVIRT_BLOCK_STALL", "2")
+
+    workdir = Path(tempfile.mkdtemp(prefix="obsidian-luraph-"))
+    input_path = workdir / "input.lua"
+    trace_path = workdir / "input.deobf.luau"
+    source_latin1 = source.encode("utf-8").decode("latin-1")
+    source_latin1 = restore_header_newline(source_latin1)
+    input_path.write_text(source_latin1, encoding="latin-1")
+
+    args = SimpleNamespace(
+        no_devirt=False,
+        no_hooks=False,
+        max_runs=4,
+        devirt_rounds=100,
+        studio=False,
+        studio_wait=0,
+        port=0,
+        budget=15,
+        executor="Wave",
+        strings=False,
+        input_text=None,
+        no_fold=False,
+        raw=None,
+        cfg=[],
+        debug=False,
+        timeout=45,
+        keep_harness=False,
+        no_tidy=False,
+        keep_preamble=False,
+    )
+    job = Job(str(input_path), source_latin1, args, str(trace_path), False, "Luraph")
+    job.source_path = str(input_path)
+
+    try:
+        engine_version = "v14" if version.startswith("luraph-v14-") else "v15"
+        result_path = luraph_driver.run(job, engine_version=engine_version)
+        result_file = Path(result_path)
+        if not result_file.is_file():
+            raise RuntimeError("The Luraph engine finished without producing an output file.")
+        output = result_file.read_text(encoding="utf-8", errors="replace")
+        if not output.strip():
+            raise RuntimeError("The Luraph engine returned empty output.")
+        return output
+    except SystemExit as exc:
+        message = str(exc).strip() or "The Luraph engine could not process this input."
+        raise RuntimeError(message[:700]) from exc
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def detect_luraph_version(source: str):
+    header = re.search(
+        r"Luraph Obfuscator v(14|15)(?:\.(\d+))?",
+        source[:800],
+        re.IGNORECASE,
+    )
+    if header:
+        major = header.group(1)
+        minor = header.group(2) or ""
+        if major == "15":
+            return "luraph-v15"
+        if minor in ("7", "8", "9"):
+            return f"luraph-v14-{minor}"
+        return "luraph-v14-7"
+    if "return setmetatable({" in source[:65_536] and (
+        "lph_" in source[:200_000].lower() or "LPH" in source[:200_000]
+    ):
+        return "luraph-v15"
+    return None
 
 app = FastAPI(
     title="Obsidian",
@@ -78,23 +212,17 @@ async def add_security_headers(request: Request, call_next):
     return response
 
 
-@app.get("/api/runtime-check")
-async def runtime_check():
-    checks = {}
-    for name in ("node", "nodejs", "python3", "python", "dotnet", "lua", "luajit"):
-        path = shutil.which(name)
-        checks[name] = path
-    for name in ("node", "python3", "dotnet", "lua"):
-        exe = checks.get(name)
-        if exe:
-            try:
-                p = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=3)
-                checks[name + "_version"] = (p.stdout or p.stderr).strip()[:160]
-            except Exception as exc:
-                checks[name + "_version"] = type(exc).__name__
-    checks["public_dir_exists"] = PUBLIC_DIR.is_dir()
-    checks["platform"] = os.uname().sysname
-    return checks
+@app.get("/api/luraph/status")
+async def luraph_status():
+    try:
+        bins = await asyncio.to_thread(ensure_luraph_binaries)
+        return {"ok": True, "engine": "Luraph V14 / V15", "runtime": "Linux Luau", "binaries": list(bins)}
+    except Exception as exc:
+        logger.warning("Luraph runtime setup failed: %s", type(exc).__name__)
+        return JSONResponse(
+            status_code=503,
+            content={"ok": False, "error": "Luraph runtime unavailable", "details": str(exc)[:500]},
+        )
 
 
 @app.get("/api/health")
@@ -106,7 +234,7 @@ async def health():
 async def engines():
     return {
         "engines": ENGINE_CATALOG,
-        "activeCount": sum(1 for item in ENGINE_CATALOG if item["status"] == "available"),
+        "activeCount": sum(1 for item in ENGINE_CATALOG if item["status"] in ("available", "experimental")),
     }
 
 
@@ -163,27 +291,40 @@ async def run_deobfuscation(request: Request):
             },
         )
 
-    if version not in ("auto", "v2", "v3"):
+    if version not in ("auto", "v2", "v3", "luraph-v14-7", "luraph-v14-8", "luraph-v14-9", "luraph-v15"):
         return JSONResponse(status_code=400, content={"error": "Unsupported engine selection"})
 
     if source.count("\x00") > 8:
         return JSONResponse(status_code=400, content={"error": "Invalid source", "details": "The input contains too many null bytes."})
 
-    unsupported_family = detect_unavailable_family(source)
-    if version == "auto" and unsupported_family:
-        return JSONResponse(
-            status_code=422,
-            content={
-                "error": f"{unsupported_family} detected but not deployed",
-                "details": (
-                    f"Obsidian recognized a possible {unsupported_family} wrapper, but that engine is not active "
-                    "on this Vercel deployment. Select a currently available MoonSec engine only for MoonSec-protected input."
-                ),
-            },
-        )
+    if version == "auto":
+        detected_luraph = detect_luraph_version(source)
+        if detected_luraph:
+            version = detected_luraph
+        else:
+            unsupported_family = detect_unavailable_family(source)
+            if unsupported_family:
+                return JSONResponse(
+                    status_code=422,
+                    content={
+                        "error": f"{unsupported_family} detected but not deployed",
+                        "details": (
+                            f"Obsidian recognized a possible {unsupported_family} wrapper, but that engine is not active "
+                            "on this Vercel deployment."
+                        ),
+                    },
+                )
 
     detected = detect_version(source)
-    if is_federal_v3(source):
+    if version == "luraph-v14-7":
+        detected_label = "Luraph V14.7"
+    elif version == "luraph-v14-8":
+        detected_label = "Luraph V14.8 (experimental)"
+    elif version == "luraph-v14-9":
+        detected_label = "Luraph V14.9 (experimental)"
+    elif version == "luraph-v15":
+        detected_label = "Luraph V15 / V15.1"
+    elif is_federal_v3(source):
         detected_label = "Federal V3"
     elif version == "v2":
         detected_label = "MoonSec V2"
@@ -197,7 +338,10 @@ async def run_deobfuscation(request: Request):
         detected_label = "Auto-detect"
 
     try:
-        output = await asyncio.to_thread(deobfuscate, source, version)
+        if version.startswith("luraph-"):
+            output = await asyncio.to_thread(run_luraph_deobfuscation, source, version)
+        else:
+            output = await asyncio.to_thread(deobfuscate, source, version)
         if not isinstance(output, str) or not output.strip():
             raise ValueError("The engine returned an empty result.")
         if len(output) > MAX_OUTPUT_CHARS:
