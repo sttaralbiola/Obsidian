@@ -1,5 +1,4 @@
 import asyncio
-import hashlib
 import logging
 import os
 import re
@@ -7,8 +6,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
-import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -28,13 +25,10 @@ MAX_SOURCE_CHARS = 800_000
 MAX_OUTPUT_CHARS = 2_500_000
 LURAPH_ROOT = BASE_DIR / "luraph_engine"
 LURAPH_CORE = LURAPH_ROOT / "core"
-LURAPH_RUNTIME_BIN = Path(tempfile.gettempdir()) / "obsidian-luau-bin"
-LURAPH_REPO_COMMIT = "337d9563202559c092a7a9618c4ac284aceae385"
-LURAPH_BINARY_SPECS = {
-    "luau": "988282e751cebea649d38692fc28b2131b252112",
-    "luau-ast": "9f38462280f01e97f6299491c5f36c9acc44fe55",
-}
-_luraph_binary_lock = threading.Lock()
+# Portable, statically linked Linux binaries are bundled in the function.
+# This avoids runtime failures caused by a newer build-host glibc.
+LURAPH_RUNTIME_BIN = LURAPH_ROOT / "bin"
+LURAPH_BINARY_NAMES = ("luau", "luau-ast")
 
 ENGINE_CATALOG = [
     {"id": "auto", "label": "Auto detect", "status": "available"},
@@ -60,50 +54,38 @@ UNAVAILABLE_ENGINES = {
 
 
 
-def _git_blob_sha1(data: bytes) -> str:
-    header = f"blob {len(data)}\0".encode("ascii")
-    return hashlib.sha1(header + data).hexdigest()
-
-
 def ensure_luraph_binaries() -> dict:
-    """Fetch pinned Linux Luau tools into writable /tmp and verify Git blob hashes."""
-    LURAPH_RUNTIME_BIN.mkdir(parents=True, exist_ok=True)
+    """Validate the bundled portable Linux Luau executables."""
+    if not LURAPH_RUNTIME_BIN.is_dir():
+        raise RuntimeError(
+            "Bundled Luau runtime is missing. The portable runtime build must complete before deployment."
+        )
+
     resolved = {}
-    with _luraph_binary_lock:
-        for filename, expected_sha in LURAPH_BINARY_SPECS.items():
-            destination = LURAPH_RUNTIME_BIN / filename
-            valid = False
-            if destination.is_file():
-                try:
-                    valid = _git_blob_sha1(destination.read_bytes()) == expected_sha
-                except OSError:
-                    valid = False
-            if not valid:
-                url = (
-                    "https://raw.githubusercontent.com/ServerDeadd/"
-                    "Luraph-v15.1-Deobfuscator/"
-                    f"{LURAPH_REPO_COMMIT}/bin/{filename}"
-                )
-                try:
-                    request = urllib.request.Request(
-                        url,
-                        headers={"User-Agent": "Obsidian-Lua-Analysis/1.0"},
-                    )
-                    with urllib.request.urlopen(request, timeout=25) as response:
-                        data = response.read(9_000_000)
-                except Exception as exc:
-                    raise RuntimeError(
-                        f"Could not download the pinned Luau {filename} runtime: {type(exc).__name__}"
-                    ) from exc
-                if _git_blob_sha1(data) != expected_sha:
-                    raise RuntimeError(f"Integrity check failed for Luau runtime binary: {filename}")
-                temporary = destination.with_suffix(".download")
-                temporary.write_bytes(data)
-                temporary.chmod(0o755)
-                os.replace(temporary, destination)
-            else:
-                destination.chmod(0o755)
-            resolved[filename] = str(destination)
+    for filename in LURAPH_BINARY_NAMES:
+        executable = LURAPH_RUNTIME_BIN / filename
+        if not executable.is_file():
+            raise RuntimeError(
+                f"Bundled Luau runtime file is missing: {filename}. Rebuild the portable runtime."
+            )
+        try:
+            executable.chmod(0o755)
+            # Detect missing ELF loaders/shared libraries before processing a script.
+            subprocess.run(
+                [str(executable)],
+                input=b"",
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"The bundled Luau executable did not start cleanly: {filename}") from exc
+        except OSError as exc:
+            raise RuntimeError(
+                f"The bundled Luau executable is incompatible with this Vercel runtime: "
+                f"{filename} ({exc})"
+            ) from exc
+        resolved[filename] = str(executable)
     return resolved
 
 
