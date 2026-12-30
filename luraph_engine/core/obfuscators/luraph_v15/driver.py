@@ -316,7 +316,7 @@ def devirtualize(job, ppath, dpath, cfg, rerun, chunk_paths=(), live=None, devir
             full = not quick
 
         if not full and quick:
-            stats, reqs, bufs = devirt.run_big_stack(devirt.collect_requests, job.source_path, ppath, chunk_paths, cache,
+            stats, reqs, bufs = devirt_module.run_big_stack(devirt_module.collect_requests, job.source_path, ppath, chunk_paths, cache,
                                                      live and live())
             last_errors = stats.get("errors", 0)
             new = reqs - requested
@@ -327,12 +327,12 @@ def devirtualize(job, ppath, dpath, cfg, rerun, chunk_paths=(), live=None, devir
             if os.environ.get("DEVIRT_REQS"):
                 for rq in sorted(new):
                     print("[*]     request %s" % rq, file=sys.stderr)
-            if (not new and (not (requested | reqs) or devirt.same_patches(last_bufs, bufs))) or rnd == rounds:
+            if (not new and (not (requested | reqs) or devirt_module.same_patches(last_bufs, bufs))) or rnd == rounds:
                 full = True
         if full:
             print("[*] devirtualizing (round %d)..." % rnd, file=sys.stderr)
             t1 = time.time()
-            text, stats, reqs, bufs = devirt.run_big_stack(devirt.lift_program, job.source_path, ppath, chunk_paths,
+            text, stats, reqs, bufs = devirt_module.run_big_stack(devirt_module.lift_program, job.source_path, ppath, chunk_paths,
                                                            live and live())
             # constant rounds can oscillate (a newly decoded constant opens
             # code that then misses others): keep the best full lift seen
@@ -354,7 +354,7 @@ def devirtualize(job, ppath, dpath, cfg, rerun, chunk_paths=(), live=None, devir
             print("[*]   %d functions, %d unlifted blocks, %d unstructured jumps, %d new constant requests (%.1fs)"
                   % (stats["functions"], stats["errors"], stats["fallbacks"], len(new), time.time() - t1),
                   file=sys.stderr)
-            if (not new and (not (requested | reqs) or devirt.same_patches(last_bufs, bufs))) or rnd == rounds:
+            if (not new and (not (requested | reqs) or devirt_module.same_patches(last_bufs, bufs))) or rnd == rounds:
                 break
             if stats["errors"] == 0:
                 print("[*]   every block recovered: stopping", file=sys.stderr)
@@ -429,7 +429,7 @@ def devirtualize(job, ppath, dpath, cfg, rerun, chunk_paths=(), live=None, devir
         sys.exit("[!] no devirtualized output was produced: the constant-request run failed "
                  "before the first full lift (see the error above); re-run with "
                  "DEVIRT_FULL_ROUNDS=1 to lift the first round without extra constant runs")
-    job.write(dpath, prefix + devirt.finish_text(text) + "\n")
+    job.write(dpath, prefix + devirt_module.finish_text(text) + "\n")
 
 def run(job, engine_version="v15"):
     """The whole Luraph pipeline; returns the result file's path."""
