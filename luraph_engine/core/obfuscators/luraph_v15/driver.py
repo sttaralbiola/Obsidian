@@ -49,12 +49,12 @@ def patch_entries(source, path, vmmap_module=None):
                                "if __SKIPP[__PID[{k}]] then return end;").format(k=k)))
 
     tag = harness.chunk_key(source)
-    for info in vmmap.maker_info(root):
+    for info in vmmap_module.maker_info(root):
         (l2, c2), var, pv = info["at"], info["var"], info["proto"]
         c3 = info.get("curried3")
         if c3:
             f3, f2 = c3["f3"], c3["f2"]
-            f3_l0, f3_c0, _, _ = vmmap.loc(f3["body"]["body"][0])
+            f3_l0, f3_c0, _, _ = vmmap_module.loc(f3["body"]["body"][0])
             f3_params = list(dict.fromkeys(
                 a["name"] for a in (f3.get("args") or []) if a.get("name") and a["name"] != "..."
             ))
@@ -64,13 +64,13 @@ def patch_entries(source, path, vmmap_module=None):
                          % (f3_cap, tag, l2, c2, f3_cap))
             edits.append((f3_l0, f3_c0, head_code))
             if c3.get("kind") == "named":
-                r1_l, r1_c, _, _ = vmmap.loc(c3["retStmt"])
-                r2_l, r2_c, _, _ = vmmap.loc(c3["f2Ret"])
+                r1_l, r1_c, _, _ = vmmap_module.loc(c3["retStmt"])
+                r2_l, r2_c, _, _ = vmmap_module.loc(c3["f2Ret"])
                 u_name, z_name = c3["uName"], c3["zName"]
                 edits.append((r1_l, r1_c, "__PF[%s]=__pv;__PK[__pv]=%s;" % (u_name, u_name)))
                 edits.append((r2_l, r2_c, "__PF[%s]=__pv;__PK[__pv]=%s;" % (z_name, z_name)))
             else:
-                fn_l1, fn_c1, fn_l2, fn_c2 = vmmap.loc(f2)
+                fn_l1, fn_c1, fn_l2, fn_c2 = vmmap_module.loc(f2)
                 edits.append((fn_l1, fn_c1, "(function(__mk)__PF[__mk]=__pv;__PK[__pv]=__mk;return __mk end)("))
                 edits.append((fn_l2, fn_c2, ")"))
             continue
