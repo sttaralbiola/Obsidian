@@ -188,13 +188,27 @@ def run_luraph_deobfuscation(source: str, version: str) -> str:
         # The driver deliberately falls back to a cleaned runtime trace when
         # VM reconstruction fails. Keep it visible, but identify it correctly.
         trace_only = result_file.resolve() == trace_path.resolve()
-        return {
-            "output": output,
-            "outputMode": "partial_trace" if trace_only else "reconstructed",
-            "warning": (
+        unresolved_constants = output.count("constant not decoded")
+        if trace_only:
+            output_mode = "partial_trace"
+            warning = (
                 "The VM could not be fully lifted. This is a cleaned runtime trace, "
                 "not the complete reconstructed Lua source."
-            ) if trace_only else None,
+            )
+        elif unresolved_constants:
+            output_mode = "partial_devirt"
+            warning = (
+                f"The VM lift still contains {unresolved_constants} unresolved constant "
+                "placeholder(s). This output is incomplete and may not be executable."
+            )
+        else:
+            output_mode = "reconstructed"
+            warning = None
+        return {
+            "output": output,
+            "outputMode": output_mode,
+            "warning": warning,
+            "unresolvedConstants": unresolved_constants,
         }
     except SystemExit as exc:
         message = str(exc).strip() or "The Luraph engine could not process this input."
@@ -368,6 +382,7 @@ async def run_deobfuscation(request: Request):
 
     output_mode = "reconstructed"
     output_warning = None
+    unresolved_constants = 0
     try:
         if version.startswith("luraph-"):
             result = await asyncio.to_thread(run_luraph_deobfuscation, source, version)
@@ -375,6 +390,7 @@ async def run_deobfuscation(request: Request):
                 output = result.get("output", "")
                 output_mode = result.get("outputMode", "reconstructed")
                 output_warning = result.get("warning")
+                unresolved_constants = int(result.get("unresolvedConstants", 0) or 0)
             else:
                 output = result
         else:
@@ -399,6 +415,7 @@ async def run_deobfuscation(request: Request):
         "output": output,
         "outputMode": output_mode,
         "warning": output_warning,
+        "unresolvedConstants": unresolved_constants,
         "detectedEngine": detected_label,
         "selectedVersion": version,
         "inputCharacters": len(source),
