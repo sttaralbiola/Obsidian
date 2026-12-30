@@ -137,6 +137,14 @@ def run_luraph_deobfuscation(source: str, version: str) -> str:
     os.environ.setdefault("DEVIRT_ROUND_BUDGET", "200")
     os.environ.setdefault("DEVIRT_BLOCK_STALL", "2")
 
+    engine_version = "v14" if version.startswith("luraph-v14-") else "v15"
+    if engine_version == "v14":
+        # V14 can keep helper factories opaque unless their captured AST bodies
+        # are rebound and decoded. Enable a bounded deep pass rather than
+        # silently returning only the shallow one-function lift.
+        os.environ.setdefault("DEOB_V14_DEEP", "1")
+        os.environ.setdefault("DEOB_V14_DECODE_BUDGET", "45")
+
     workdir = Path(tempfile.mkdtemp(prefix="obsidian-luraph-"))
     input_path = workdir / "input.lua"
     trace_path = workdir / "input.deobf.luau"
@@ -169,7 +177,6 @@ def run_luraph_deobfuscation(source: str, version: str) -> str:
     job.source_path = str(input_path)
 
     try:
-        engine_version = "v14" if version.startswith("luraph-v14-") else "v15"
         result_path = luraph_driver.run(job, engine_version=engine_version)
         result_file = Path(result_path)
         if not result_file.is_file():
@@ -177,7 +184,18 @@ def run_luraph_deobfuscation(source: str, version: str) -> str:
         output = result_file.read_text(encoding="utf-8", errors="replace")
         if not output.strip():
             raise RuntimeError("The Luraph engine returned empty output.")
-        return output
+
+        # The driver deliberately falls back to a cleaned runtime trace when
+        # VM reconstruction fails. Keep it visible, but identify it correctly.
+        trace_only = result_file.resolve() == trace_path.resolve()
+        return {
+            "output": output,
+            "outputMode": "partial_trace" if trace_only else "reconstructed",
+            "warning": (
+                "The VM could not be fully lifted. This is a cleaned runtime trace, "
+                "not the complete reconstructed Lua source."
+            ) if trace_only else None,
+        }
     except SystemExit as exc:
         message = str(exc).strip() or "The Luraph engine could not process this input."
         raise RuntimeError(message[:700]) from exc
@@ -348,9 +366,17 @@ async def run_deobfuscation(request: Request):
     else:
         detected_label = "Auto-detect"
 
+    output_mode = "reconstructed"
+    output_warning = None
     try:
         if version.startswith("luraph-"):
-            output = await asyncio.to_thread(run_luraph_deobfuscation, source, version)
+            result = await asyncio.to_thread(run_luraph_deobfuscation, source, version)
+            if isinstance(result, dict):
+                output = result.get("output", "")
+                output_mode = result.get("outputMode", "reconstructed")
+                output_warning = result.get("warning")
+            else:
+                output = result
         else:
             output = await asyncio.to_thread(deobfuscate, source, version)
         if not isinstance(output, str) or not output.strip():
@@ -371,6 +397,8 @@ async def run_deobfuscation(request: Request):
     return {
         "ok": True,
         "output": output,
+        "outputMode": output_mode,
+        "warning": output_warning,
         "detectedEngine": detected_label,
         "selectedVersion": version,
         "inputCharacters": len(source),
