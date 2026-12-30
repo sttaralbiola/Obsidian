@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090a0c">
+  <meta name="description" content="Obsidian — static Lua and Luau deobfuscation workspace.">
+  <title>Obsidian — Lua Deobfuscator</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="Obsidian home">
+        <span class="brand-mark"><span></span><span></span><span></span></span>
+        <span class="brand-name">OBSIDIAN<span class="brand-dot">.</span></span>
+      </a>
+      <div class="side-section-label">WORKSPACE</div>
+      <a class="side-link active" href="/">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M8 8h8M8 12h5M8 16h8"/></svg>
+        <span>Deobfuscator</span>
+      </a>
+      <div class="side-section-label side-label-spaced">ENGINE</div>
+      <div class="engine-list">
+        <div class="engine-item"><span class="engine-dot live"></span><span>MoonSec V2</span><span class="engine-state">READY</span></div>
+        <div class="engine-item"><span class="engine-dot live"></span><span>MoonSec V3</span><span class="engine-state">READY</span></div>
+        <div class="engine-item"><span class="engine-dot live"></span><span>Federal V3</span><span class="engine-state">READY</span></div>
+      </div>
+      <div class="sidebar-bottom">
+        <div class="safe-card">
+          <div class="safe-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5c0 4.5-2.9 7.7-7 10-4.1-2.3-7-5.5-7-10V6l7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+          </div>
+          <div><strong>Static analysis</strong><small>Uploaded code is never executed.</small></div>
+        </div>
+        <div class="side-foot"><span>OBSIDIAN BUILD 1.0</span><span class="online"><i></i> SYSTEM READY</span></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="breadcrumbs"><span>Workspace</span><b>/</b><strong>Deobfuscator</strong></div>
+        <div class="top-actions"><span class="secure-pill"><i></i> PRIVATE SESSION</span><span class="avatar">S</span></div>
+      </header>
+
+      <section class="page-heading">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-line"></span> LUA / LUAU TOOLKIT</div>
+          <h1>Script <em>Deobfuscator</em></h1>
+          <p>Recover readable source from supported MoonSec-protected scripts.</p>
+        </div>
+        <div class="heading-version"><span class="version-icon">◈</span><div><small>ENGINE STATUS</small><strong><i></i> OPERATIONAL</strong></div></div>
+      </section>
+
+      <section class="workspace-grid">
+        <div class="panel source-panel">
+          <div class="panel-header">
+            <div class="panel-title"><span class="panel-number">01</span><div><h2>Source input</h2><p>Paste code or upload a file</p></div></div>
+            <div class="file-type">.LUA <span>/</span> .LUAU <span>/</span> .TXT</div>
+          </div>
+
+          <div class="upload-zone" id="dropZone">
+            <input id="fileInput" type="file" accept=".lua,.luau,.txt,text/plain" hidden>
+            <div class="upload-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14"/></svg>
+            </div>
+            <div class="upload-copy"><strong>Drop your script here</strong><span>or <button class="text-button" id="browseButton" type="button">browse files</button></span></div>
+            <span class="upload-limit">MAX 800,000 CHARACTERS</span>
+          </div>
+          <div class="file-row" id="fileRow" hidden>
+            <div class="file-badge">LUA</div>
+            <div class="file-meta"><strong id="fileName">script.lua</strong><small id="fileSize">0 KB</small></div>
+            <button type="button" class="icon-button" id="removeFile" aria-label="Remove file">×</button>
+          </div>
+
+          <div class="editor-label"><span>EDITOR</span><button type="button" class="text-button" id="pasteButton">Paste from clipboard ↗</button></div>
+          <div class="editor-wrap">
+            <div class="editor-gutter" id="lineNumbers">1</div>
+            <textarea id="sourceEditor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="-- Paste your obfuscated Lua / Luau source here..."></textarea>
+          </div>
+          <div class="editor-footer"><span id="sourceStats">0 characters · 0 lines</span><button type="button" class="text-button muted" id="clearButton">Clear source</button></div>
+
+          <div class="controls">
+            <label class="select-label" for="engineSelect">ENGINE VERSION</label>
+            <select id="engineSelect">
+              <option value="auto">Auto detect</option>
+              <option value="v2">MoonSec V2</option>
+              <option value="v3">MoonSec V3 / Federal V3</option>
+            </select>
+            <button class="run-button" id="runButton" type="button">
+              <span class="run-symbol">↗</span><span class="run-label">Deobfuscate script</span>
+            </button>
+          </div>
+          <div class="run-note"><span class="tiny-shield">◇</span> Runs static parsing only. Your Lua script is not executed.</div>
+        </div>
+
+        <div class="panel result-panel">
+          <div class="panel-header">
+            <div class="panel-title"><span class="panel-number">02</span><div><h2>Reconstructed output</h2><p>Readable source code</p></div></div>
+            <div class="output-actions"><button id="copyButton" class="small-action" type="button" disabled>Copy</button><button id="downloadButton" class="small-action primary-small" type="button" disabled>Download .lua</button></div>
+          </div>
+          <div class="result-meta"><span class="result-status" id="resultStatus"><i></i> WAITING FOR INPUT</span><span id="outputStats">—</span></div>
+          <div class="output-stage" id="outputStage">
+            <div class="empty-state" id="emptyState">
+              <div class="empty-mark"><span></span><span></span><span></span><span></span></div>
+              <strong>Nothing reconstructed yet</strong>
+              <p>Your deobfuscated source will appear here after processing.</p>
+              <div class="empty-tags"><span>MOONSEC V2</span><span>MOONSEC V3</span><span>FEDERAL V3</span></div>
+            </div>
+            <pre id="outputPre" hidden><code id="outputCode"></code></pre>
+          </div>
+          <div class="activity">
+            <div class="activity-heading"><span>ACTIVITY LOG</span><span id="activityCount">0 EVENTS</span></div>
+            <div class="activity-list" id="activityList"><div class="activity-empty">System events will appear here.</div></div>
+          </div>
+        </div>
+      </section>
+      <footer class="page-footer"><span>OBSIDIAN <b>·</b> STATIC LUA ANALYSIS</span><span>SUPPORTED ENGINES: MOONSEС V2 / V3 / FEDERAL V3</span></footer>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
