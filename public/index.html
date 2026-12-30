@@ -56,7 +56,7 @@
       <section class="workspace-grid">
         <div class="panel source-panel">
           <div class="panel-header">
-            <div class="panel-title"><span class="panel-number">01</span><div><h2>Source input</h2><p>Paste code or upload a file</p></div></div>
+            <div class="panel-title"><span class="panel-number">01</span><div><h2>Source input</h2><p>Choose an active engine, then paste or upload a file</p></div></div>
             <div class="file-type">.LUA <span>/</span> .LUAU <span>/</span> .TXT</div>
           </div>
 
@@ -82,12 +82,23 @@
           <div class="editor-footer"><span id="sourceStats">0 characters · 0 lines</span><button type="button" class="text-button muted" id="clearButton">Clear source</button></div>
 
           <div class="controls">
-            <label class="select-label" for="engineSelect">ENGINE VERSION</label>
+            <label class="select-label" for="engineSelect">ENGINE SELECTOR</label>
             <select id="engineSelect">
-              <option value="auto">Auto detect</option>
-              <option value="v2">MoonSec V2</option>
-              <option value="v3">MoonSec V3 / Federal V3</option>
+              <optgroup label="AVAILABLE ON THIS VERCEL BUILD">
+                <option value="auto">Auto detect</option>
+                <option value="v2">MoonSec V2</option>
+                <option value="v3">MoonSec V3 / Federal V3</option>
+              </optgroup>
+              <optgroup label="CATALOG — NOT DEPLOYED">
+                <option value="luraph-v14-7" disabled>Luraph V14.7 — unavailable</option>
+                <option value="luraph-v14-8" disabled>Luraph V14.8 — unavailable</option>
+                <option value="luraph-v14-9" disabled>Luraph V14.9 — unavailable</option>
+                <option value="luraph-v15" disabled>Luraph V15 / V15.1 — unavailable</option>
+                <option value="prometheus" disabled>Prometheus — unavailable</option>
+                <option value="ironbrew2" disabled>IronBrew 2 — unavailable</option>
+              </optgroup>
             </select>
+            <div class="engine-note">Only active engines can process scripts. Grey catalog entries are shown for transparency and are not yet runnable on this Vercel runtime.</div>
             <button class="run-button" id="runButton" type="button">
               <span class="run-symbol">↗</span><span class="run-label">Deobfuscate script</span>
             </button>
@@ -116,7 +127,7 @@
           </div>
         </div>
       </section>
-      <footer class="page-footer"><span>OBSIDIAN <b>·</b> STATIC LUA ANALYSIS</span><span>SUPPORTED ENGINES: MOONSEС V2 / V3 / FEDERAL V3</span></footer>
+      <footer class="page-footer"><span>OBSIDIAN <b>·</b> STATIC LUA ANALYSIS</span><span>ACTIVE: MOONSEC V2 / V3 / FEDERAL V3 · CATALOG: LURAPH / PROMETHEUS / IRONBREW</span></footer>
     </main>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

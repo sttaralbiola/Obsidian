@@ -180,3 +180,7 @@ h1 em { color: #969da7; font-style: normal; font-weight: 400; }
   .page-footer span:last-child { text-align: right; }
   .secure-pill { display: none; }
 }
+
+.engine-note { grid-column: 1 / -1; color: #68717c; font-size: 8px; line-height: 1.55; margin-top: -2px; }
+#engineSelect optgroup { background: #111419; color: #8c949f; }
+#engineSelect option:disabled { color: #6d747e; }
