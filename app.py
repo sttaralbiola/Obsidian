@@ -139,11 +139,10 @@ def run_luraph_deobfuscation(source: str, version: str) -> str:
 
     engine_version = "v14" if version.startswith("luraph-v14-") else "v15"
     if engine_version == "v14":
-        # V14 can keep helper factories opaque unless their captured AST bodies
-        # are rebound and decoded. Enable a bounded deep pass rather than
-        # silently returning only the shallow one-function lift.
-        os.environ.setdefault("DEOB_V14_DEEP", "1")
-        os.environ.setdefault("DEOB_V14_DECODE_BUDGET", "45")
+        # The V14 interpreter can spend additional time resolving nested
+        # helper/closure state. Keep this below the serverless hard limit so
+        # output finalization still has room to run.
+        os.environ.setdefault("DEOB_V14_DECODE_BUDGET", "240")
 
     workdir = Path(tempfile.mkdtemp(prefix="obsidian-luraph-"))
     input_path = workdir / "input.lua"
