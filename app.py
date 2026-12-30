@@ -202,4 +202,8 @@ async def run_deobfuscation(request: Request):
     }
 
 
-app.mount("/", StaticFiles(directory=str(PUBLIC_DIR), html=True), name="public")
+# Vercel promotes the public/ directory to its static CDN and omits it from
+# the Python function bundle. Mount it only for local development, where it
+# remains on disk.
+if PUBLIC_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=str(PUBLIC_DIR), html=True), name="public")
