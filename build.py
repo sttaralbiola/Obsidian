@@ -122,7 +122,34 @@ def verify_runtime() -> None:
     print("[build] Both static Luau executables passed smoke tests.", flush=True)
 
 
+def verify_python_helpers() -> None:
+    core_dir = ROOT / "luraph_engine" / "core"
+    sys.path.insert(0, str(core_dir))
+
+    import tidy
+    import fold
+
+    sample = (
+        "--@marker\\n"
+        "-- URLs requested:\\n"
+        "--   https://example.invalid\\n"
+        "--\\n"
+        "-- [envlog] sample\\n"
+        "local value = 1\\n"
+    )
+    cleaned = tidy.tidy(sample, preamble=False, fold_code=True)
+    if "marker" in cleaned or "URLs requested" in cleaned or "local value = 1" not in cleaned:
+        raise RuntimeError("The local tidy helper failed its smoke test.")
+
+    folded = fold.strip_markers("--@marker\\nreturn 1\\n")
+    if "marker" in folded or "return 1" not in folded:
+        raise RuntimeError("The local fold helper failed its smoke test.")
+
+    print("[build] Python trace helpers passed smoke tests.", flush=True)
+
+
 def main() -> None:
+    verify_python_helpers()
     ensure_build_tools()
     builder = ROOT / "luraph_engine" / "build_luau.py"
     run([sys.executable, str(builder), "--portable", "--jobs", "2"])
