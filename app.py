@@ -188,7 +188,7 @@ def run_luraph_deobfuscation(source: str, version: str, game_id: str | None = No
         # VM reconstruction fails. Keep it visible, but identify it correctly.
         trace_only = result_file.resolve() == trace_path.resolve()
         unresolved_constants = output.count("constant not decoded")
-        runtime_stub_count = len(re.findall(r"(?im)^\\s*local\\s+function\\s+luraph_runtime\\d+\\s*\\(", output))
+        runtime_stub_count = len(re.findall(r"(?im)^\s*local\s+function\s+luraph_runtime\d+\s*\(", output))
         if trace_only:
             output_mode = "partial_trace"
             warning = (
