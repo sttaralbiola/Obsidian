@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import json
+import hmac
 import os
 import re
 import shutil
@@ -24,6 +25,7 @@ BASE_DIR = Path(__file__).resolve().parent
 PUBLIC_DIR = BASE_DIR / "public"
 MAX_SOURCE_CHARS = 800_000
 MAX_OUTPUT_CHARS = 2_500_000
+ACCESS_KEY = os.environ.get("ACCESS_KEY", "").strip()
 LURAPH_ROOT = BASE_DIR / "luraph_engine"
 LURAPH_CORE = LURAPH_ROOT / "core"
 # Portable, statically linked Linux binaries are bundled in the function.
@@ -246,11 +248,26 @@ app = FastAPI(
 
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
-    response = await call_next(request)
+    protected_api = request.url.path.startswith("/api/") and request.url.path != "/api/health"
+    supplied_key = request.headers.get("x-access-key", "")
+    if protected_api and ACCESS_KEY and not hmac.compare_digest(
+        supplied_key.encode("utf-8"), ACCESS_KEY.encode("utf-8")
+    ):
+        response = JSONResponse(
+            status_code=401,
+            content={
+                "error": "Access denied",
+                "details": "Enter the project access key to use this endpoint.",
+            },
+        )
+    else:
+        response = await call_next(request)
+
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -269,7 +286,7 @@ async def luraph_status():
 
 @app.get("/api/health")
 async def health():
-    return {"ok": True, "service": "Obsidian", "engine": "MoonSec V2 / V3"}
+    return {"ok": True, "service": "Obsidian", "engine": "MoonSec V2 / V3", "accessKeyRequired": bool(ACCESS_KEY)}
 
 
 @app.get("/api/engines")
