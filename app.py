@@ -23,8 +23,10 @@ logger = logging.getLogger("obsidian")
 
 BASE_DIR = Path(__file__).resolve().parent
 PUBLIC_DIR = BASE_DIR / "public"
-MAX_SOURCE_CHARS = 800_000
-MAX_OUTPUT_CHARS = 2_500_000
+MAX_SOURCE_BYTES = 2 * 1024 * 1024
+MAX_REQUEST_BYTES = MAX_SOURCE_BYTES * 2 + 65_536
+MAX_SOURCE_CHARS = MAX_SOURCE_BYTES
+MAX_OUTPUT_CHARS = 8_000_000
 ACCESS_KEY = os.environ.get("ACCESS_KEY", "").strip()
 LURAPH_ROOT = BASE_DIR / "luraph_engine"
 LURAPH_CORE = LURAPH_ROOT / "core"
@@ -41,15 +43,11 @@ ENGINE_CATALOG = [
     {"id": "luraph-v14-8", "label": "Luraph V14.8 (experimental)", "status": "experimental"},
     {"id": "luraph-v14-9", "label": "Luraph V14.9 (experimental)", "status": "experimental"},
     {"id": "luraph-v15", "label": "Luraph V15 / V15.1", "status": "available"},
-    {"id": "prometheus", "label": "Prometheus", "status": "unavailable"},
+    {"id": "prometheus", "label": "Prometheus / unprom (experimental)", "status": "experimental"},
     {"id": "ironbrew2", "label": "IronBrew 2", "status": "unavailable"},
 ]
 
 UNAVAILABLE_ENGINES = {
-    "prometheus": (
-        "Prometheus is listed in the engine catalog but is not installed in this Vercel build. "
-        "Its available research pipeline still needs validation and runtime isolation before activation."
-    ),
     "ironbrew2": (
         "IronBrew 2 is listed in the engine catalog but the Linux .NET runner has not been built for this deployment."
     ),
@@ -120,7 +118,7 @@ def ensure_luraph_binaries() -> dict:
     return resolved
 
 
-def run_luraph_deobfuscation(source: str, version: str) -> str:
+def run_luraph_deobfuscation(source: str, version: str, game_id: str | None = None, place_id: str | None = None) -> dict:
     """Run the bundled Python Luraph pipeline with its offline Luau runtime."""
     if not LURAPH_CORE.is_dir() or not (LURAPH_ROOT / "runtime" / "envlog.luau").is_file():
         raise RuntimeError("Luraph engine source files are missing from this deployment.")
@@ -136,8 +134,8 @@ def run_luraph_deobfuscation(source: str, version: str) -> str:
     from obfuscators.luraph_v15 import restore_header_newline
 
     luraph_harness.BIN = str(LURAPH_RUNTIME_BIN)
-    os.environ.setdefault("DEVIRT_ROUND_BUDGET", "200")
-    os.environ.setdefault("DEVIRT_BLOCK_STALL", "2")
+    os.environ.setdefault("DEVIRT_ROUND_BUDGET", "210")
+    os.environ.setdefault("DEVIRT_BLOCK_STALL", "3")
 
     engine_version = "v14" if version.startswith("luraph-v14-") else "v15"
     if engine_version == "v14":
@@ -156,20 +154,20 @@ def run_luraph_deobfuscation(source: str, version: str) -> str:
     args = SimpleNamespace(
         no_devirt=False,
         no_hooks=False,
-        max_runs=4,
-        devirt_rounds=100,
+        max_runs=8,
+        devirt_rounds=200,
         studio=False,
         studio_wait=0,
         port=0,
-        budget=15,
+        budget=20,
         executor="Wave",
         strings=False,
         input_text=None,
         no_fold=False,
         raw=None,
-        cfg=[],
+        cfg=([f"__superz_game_id={game_id}"] if game_id else []) + ([f"__superz_place_id={place_id}"] if place_id else []),
         debug=False,
-        timeout=45,
+        timeout=60,
         keep_harness=False,
         no_tidy=False,
         keep_preamble=False,
@@ -190,18 +188,21 @@ def run_luraph_deobfuscation(source: str, version: str) -> str:
         # VM reconstruction fails. Keep it visible, but identify it correctly.
         trace_only = result_file.resolve() == trace_path.resolve()
         unresolved_constants = output.count("constant not decoded")
+        runtime_stub_count = len(re.findall(r"(?im)^\\s*local\\s+function\\s+luraph_runtime\\d+\\s*\\(", output))
         if trace_only:
             output_mode = "partial_trace"
             warning = (
                 "The VM could not be fully lifted. This is a cleaned runtime trace, "
                 "not the complete reconstructed Lua source."
             )
-        elif unresolved_constants:
+        elif unresolved_constants or runtime_stub_count:
             output_mode = "partial_devirt"
-            warning = (
-                f"The VM lift still contains {unresolved_constants} unresolved constant "
-                "placeholder(s). This output is incomplete and may not be executable."
-            )
+            problems = []
+            if unresolved_constants:
+                problems.append(f"{unresolved_constants} unresolved constant placeholder(s)")
+            if runtime_stub_count:
+                problems.append(f"{runtime_stub_count} Luraph runtime function stub(s) that were not lifted")
+            warning = "Incomplete VM reconstruction: " + "; ".join(problems) + ". The output is not the full original source."
         else:
             output_mode = "reconstructed"
             warning = None
@@ -210,12 +211,42 @@ def run_luraph_deobfuscation(source: str, version: str) -> str:
             "outputMode": output_mode,
             "warning": warning,
             "unresolvedConstants": unresolved_constants,
+            "runtimeStubs": runtime_stub_count,
         }
     except SystemExit as exc:
         message = str(exc).strip() or "The Luraph engine could not process this input."
         raise RuntimeError(message[:700]) from exc
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
+
+
+def run_prometheus_deobfuscation(source: str) -> dict:
+    """Run the pure-Python Prometheus pipeline; output is explicitly experimental."""
+    from unprom import Pipeline
+
+    pipeline = Pipeline(options={"rename": "auto", "devirt": "on", "indent": "  "})
+    output, context = pipeline.run(source)
+    if not isinstance(output, str) or not output.strip():
+        raise RuntimeError("Prometheus returned empty output.")
+    notes = context.notes[:6]
+    warning = (
+        "Prometheus analysis is experimental. The engine supports selected Prometheus and "
+        "WeAreDevs-style transformations; inspect the result for remaining VM or encrypted sections."
+    )
+    if notes:
+        warning += " Some passes reported limitations: " + " | ".join(notes)
+    return {"output": output, "outputMode": "experimental", "warning": warning}
+
+
+def parse_optional_id(value, label: str):
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"{label} must contain digits only.")
+    value = str(value).strip()
+    if not value.isdigit() or len(value) > 20 or int(value) <= 0:
+        raise ValueError(f"{label} must be a positive numeric ID.")
+    return value
 
 
 def detect_luraph_version(source: str):
@@ -313,16 +344,18 @@ async def run_deobfuscation(request: Request):
     content_length = request.headers.get("content-length")
     if content_length:
         try:
-            if int(content_length) > 1_200_000:
-                return JSONResponse(
-                    status_code=413,
-                    content={"error": "Request too large", "details": "Maximum upload size is 800,000 characters."},
-                )
+            if int(content_length) > MAX_REQUEST_BYTES:
+                return JSONResponse(status_code=413, content={"error": "Request too large", "details": "Maximum source file size is 2 MB."})
         except ValueError:
             return JSONResponse(status_code=400, content={"error": "Invalid content length"})
 
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > MAX_REQUEST_BYTES:
+            return JSONResponse(status_code=413, content={"error": "Request too large", "details": "Maximum source file size is 2 MB."})
     try:
-        payload = await request.json()
+        payload = json.loads(body.decode("utf-8"))
     except Exception:
         return JSONResponse(status_code=400, content={"error": "Invalid request", "details": "Send JSON with a code field."})
 
@@ -331,12 +364,17 @@ async def run_deobfuscation(request: Request):
 
     source = payload.get("code")
     version = payload.get("version", "auto")
+    try:
+        game_id = parse_optional_id(payload.get("gameId"), "Universe ID")
+        place_id = parse_optional_id(payload.get("placeId"), "Place ID")
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"error": "Invalid game configuration", "details": str(exc)})
 
     if not isinstance(source, str) or not source.strip():
         return JSONResponse(status_code=400, content={"error": "No source provided", "details": "Paste or upload a Lua/Luau file first."})
 
-    if len(source) > MAX_SOURCE_CHARS:
-        return JSONResponse(status_code=413, content={"error": "Source is too large", "details": "Maximum source length is 800,000 characters."})
+    if len(source.encode("utf-8")) > MAX_SOURCE_BYTES:
+        return JSONResponse(status_code=413, content={"error": "Source is too large", "details": "Maximum source file size is 2 MB."})
 
     if not isinstance(version, str):
         return JSONResponse(status_code=400, content={"error": "Invalid engine selection"})
@@ -350,7 +388,7 @@ async def run_deobfuscation(request: Request):
             },
         )
 
-    if version not in ("auto", "v2", "v3", "luraph-v14-7", "luraph-v14-8", "luraph-v14-9", "luraph-v15"):
+    if version not in ("auto", "v2", "v3", "luraph-v14-7", "luraph-v14-8", "luraph-v14-9", "luraph-v15", "prometheus"):
         return JSONResponse(status_code=400, content={"error": "Unsupported engine selection"})
 
     if source.count("\x00") > 8:
@@ -374,8 +412,13 @@ async def run_deobfuscation(request: Request):
                     },
                 )
 
+    if (game_id or place_id) and version != "luraph-v15":
+        return JSONResponse(status_code=400, content={"error": "Game IDs only apply to Luraph V15.1", "details": "Select Luraph V15 / V15.1 or Auto-detect a V15.1 script before using these optional fields."})
+
     detected = detect_version(source)
-    if version == "luraph-v14-7":
+    if version == "prometheus":
+        detected_label = "Prometheus / unprom (experimental)"
+    elif version == "luraph-v14-7":
         detected_label = "Luraph V14.7"
     elif version == "luraph-v14-8":
         detected_label = "Luraph V14.8 (experimental)"
@@ -401,7 +444,7 @@ async def run_deobfuscation(request: Request):
     unresolved_constants = 0
     try:
         if version.startswith("luraph-"):
-            result = await asyncio.to_thread(run_luraph_deobfuscation, source, version)
+            result = await asyncio.to_thread(run_luraph_deobfuscation, source, version, game_id, place_id)
             if isinstance(result, dict):
                 output = result.get("output", "")
                 output_mode = result.get("outputMode", "reconstructed")
@@ -409,6 +452,11 @@ async def run_deobfuscation(request: Request):
                 unresolved_constants = int(result.get("unresolvedConstants", 0) or 0)
             else:
                 output = result
+        elif version == "prometheus":
+            result = await asyncio.to_thread(run_prometheus_deobfuscation, source)
+            output = result["output"]
+            output_mode = result["outputMode"]
+            output_warning = result["warning"]
         else:
             output = await asyncio.to_thread(deobfuscate, source, version)
         if not isinstance(output, str) or not output.strip():
@@ -432,6 +480,7 @@ async def run_deobfuscation(request: Request):
         "outputMode": output_mode,
         "warning": output_warning,
         "unresolvedConstants": unresolved_constants,
+        "runtimeStubs": int(result.get("runtimeStubs", 0) or 0) if version.startswith("luraph-") and isinstance(result, dict) else 0,
         "detectedEngine": detected_label,
         "selectedVersion": version,
         "inputCharacters": len(source),
