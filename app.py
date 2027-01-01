@@ -224,7 +224,7 @@ def run_prometheus_deobfuscation(source: str) -> dict:
     """Run the pure-Python Prometheus pipeline; output is explicitly experimental."""
     from unprom import Pipeline
 
-    pipeline = Pipeline(options={"rename": "auto", "devirt": "on", "indent": "  "})
+    pipeline = Pipeline(options={"rename": "auto", "devirt": "lift", "indent": "  "})
     output, context = pipeline.run(source)
     if not isinstance(output, str) or not output.strip():
         raise RuntimeError("Prometheus returned empty output.")
