@@ -188,7 +188,18 @@ def verify_python_helpers() -> None:
     if "marker" in folded or "return 1" not in folded:
         raise RuntimeError("The local fold helper failed its smoke test.")
 
-    print("[build] Python trace helpers passed smoke tests.", flush=True)
+    # Keep the bundled Prometheus engine importable and its cleanup pipeline
+    # operational before the Vercel function is packaged.
+    from unprom import Pipeline
+
+    prom_sample = "return (function(...) local answer = (40 + 2) - (0 + 0); return answer end)(...)"
+    prom_output, prom_context = Pipeline(options={"rename": "none", "devirt": "lift"}).run(prom_sample)
+    if "42" not in prom_output or "40 + 2" in prom_output:
+        raise RuntimeError("The Prometheus pipeline failed its arithmetic/wrapper smoke test.")
+    if prom_context.notes:
+        raise RuntimeError("The Prometheus pipeline reported smoke-test issues: " + " | ".join(prom_context.notes[:3]))
+
+    print("[build] Python trace helpers and Prometheus engine passed smoke tests.", flush=True)
 
 
 def main() -> None:
