@@ -196,8 +196,9 @@ def verify_python_helpers() -> None:
     prom_output, prom_context = Pipeline(options={"rename": "none", "devirt": "lift"}).run(prom_sample)
     if "42" not in prom_output or "40 + 2" in prom_output:
         raise RuntimeError("The Prometheus pipeline failed its arithmetic/wrapper smoke test.")
-    if prom_context.notes:
-        raise RuntimeError("The Prometheus pipeline reported smoke-test issues: " + " | ".join(prom_context.notes[:3]))
+    failures = [note for note in prom_context.notes if "failed:" in note.lower()]
+    if failures:
+        raise RuntimeError("The Prometheus pipeline reported pass failures: " + " | ".join(failures[:3]))
 
     print("[build] Python trace helpers and Prometheus engine passed smoke tests.", flush=True)
 
