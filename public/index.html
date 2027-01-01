@@ -58,7 +58,7 @@
         </div>
         <div class="hero-stats">
           <div class="stat-card"><span>ACTIVE ENGINES</span><strong id="engineCount">—</strong></div>
-          <div class="stat-card"><span>MAX SOURCE</span><strong>800K <small>CHARS</small></strong></div>
+          <div class="stat-card"><span>MAX SOURCE</span><strong>2 <small>MB</small></strong></div>
           <div class="stat-card"><span>ANALYSIS MODE</span><strong>OFFLINE</strong></div>
         </div>
       </section>
@@ -75,7 +75,7 @@
               <input id="fileInput" type="file" accept=".lua,.luau,.txt,text/plain" hidden>
               <div class="upload-symbol" aria-hidden="true">↥</div>
               <div class="drop-copy"><strong>Drop a script here</strong><span>or <button id="browseButton" type="button" class="inline-button">browse files</button></span></div>
-              <span class="drop-limit">MAXIMUM 800,000 CHARACTERS</span>
+              <span class="drop-limit">MAXIMUM 2 MB FILE SIZE</span>
             </div>
 
             <div class="file-row" id="fileRow" hidden>
@@ -102,6 +102,18 @@
               <select id="engineSelect" aria-label="Select deobfuscation engine">
                 <option value="auto">Loading engines…</option>
               </select>
+              <div class="game-config" aria-label="Optional Luraph V15.1 game configuration">
+                <div class="game-config-heading">LURAPH V15.1 GAME-LOCKED CONFIG <span>OPTIONAL</span></div>
+                <div class="game-config-grid">
+                  <label for="gameIdInput">UNIVERSE ID
+                    <input id="gameIdInput" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Universe ID">
+                  </label>
+                  <label for="placeIdInput">PLACE ID
+                    <input id="placeIdInput" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Place ID">
+                  </label>
+                </div>
+                <p>Only for certain V15.1 scripts tied to a specific Roblox game. Leave blank otherwise.</p>
+              </div>
             </div>
             <button class="run-button" id="runButton" type="button">
               <span class="run-icon">↗</span><span class="run-label">Deobfuscate script</span><span class="run-shortcut">CTRL ↵</span>
