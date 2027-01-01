@@ -256,9 +256,10 @@ def main():
         cfg += ["-G", "Ninja"]
     if not shutil.which("cl") and shutil.which("g++"):
         # MinGW/Linux gcc; static so the binary needs no compiler runtime DLLs.
-        # Plain -O3 ran the pipeline ~30% slower than the official MSVC build;
-        # with -march=native + LTO it is a bit faster (fetched.lua 33 s vs 35 s).
-        opt = "-O3 -flto" + ("" if args.portable else " -march=native")
+        # Avoid LTO on portable serverless builds: the final static LTO link
+        # can stall for a long time on the constrained build machine. Keep
+        # optimized native code and static linkage without the expensive LTO pass.
+        opt = "-O2" + ("" if args.portable else " -march=native")
         cfg += ["-DCMAKE_C_COMPILER=gcc", "-DCMAKE_CXX_COMPILER=g++",
                 "-DCMAKE_C_FLAGS_RELEASE=%s -DNDEBUG" % opt,
                 "-DCMAKE_CXX_FLAGS_RELEASE=%s -DNDEBUG" % opt,
