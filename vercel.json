@@ -3,7 +3,7 @@
   "functions": {
     "app.py": {
       "maxDuration": 300,
-      "includeFiles": ["luraph_engine/**", "unprom/**"]
+      "includeFiles": "**/*"
     }
   }
 }
