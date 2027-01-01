@@ -120,6 +120,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 #engineSelect:focus { border-color: #9a7d43; }
 #engineSelect optgroup { background: #10100e; color: #a99a78; }
 #engineSelect option:disabled { color: #6c6659; }
+.game-config { display: grid; gap: 8px; margin-top: 11px; padding: 11px; border: 1px solid #302d25; border-radius: 8px; background: #0d0c0a; }
+.game-config-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #a99b7b; font: 8px var(--mono); letter-spacing: .04em; }
+.game-config-heading span { color: #82775f; font-size: 7px; }
+.game-config-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.game-config label { display: grid; gap: 5px; color: #8f897c; font: 8px var(--mono); }
+.game-config input { width: 100%; min-width: 0; height: 33px; padding: 0 9px; border: 1px solid #343127; border-radius: 6px; outline: 0; background: #090908; color: #ddd5c6; font: 10px var(--mono); }
+.game-config input:focus { border-color: #9a7d43; }
+.game-config input::placeholder { color: #514c42; }
+.game-config p { margin: 0; color: #777164; font-size: 8px; line-height: 1.5; }
 .run-button { width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 12px; padding: 0 14px; border: 1px solid #dcc17f; border-radius: 8px; background: linear-gradient(115deg, #dcc17f, #b89553); color: #17130b; box-shadow: 0 8px 25px rgba(185,149,83,.12); font-size: 11px; font-weight: 800; transition: filter .2s, transform .2s, box-shadow .2s; }
 .run-button:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); box-shadow: 0 10px 30px rgba(185,149,83,.2); }
 .run-button:disabled { opacity: .58; cursor: progress; }
