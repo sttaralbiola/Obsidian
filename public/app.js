@@ -17,7 +17,7 @@
   const accessKeyInput = $("#accessKeyInput");
   const accessMessage = $("#accessMessage");
 
-  const MAX_CHARS = 800000;
+  const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
   const STORAGE_KEY = "obsidian_access_key";
   let accessKey = sessionStorage.getItem(STORAGE_KEY) || "";
   let toastTimer = 0;
@@ -261,14 +261,14 @@
       showToast("Choose a .lua, .luau, or .txt file.");
       return;
     }
-    if (file.size > 1200000) {
-      showToast("File is too large. Maximum source length is 800,000 characters.");
+    if (file.size > MAX_SOURCE_BYTES) {
+      showToast("File is too large. Maximum file size is 2 MB.");
       return;
     }
     try {
       const value = await file.text();
-      if (value.length > MAX_CHARS) {
-        showToast("File exceeds the 800,000 character limit.");
+      if (new TextEncoder().encode(value).byteLength > MAX_SOURCE_BYTES) {
+        showToast("File exceeds the 2 MB file-size limit.");
         return;
       }
       editor.value = value;
@@ -354,13 +354,27 @@
   async function runDeobfuscation() {
     const code = editor.value;
     const version = $("#engineSelect").value;
+    const gameId = $("#gameIdInput").value.trim();
+    const placeId = $("#placeIdInput").value.trim();
+    if (gameId && !/^\\d+$/.test(gameId)) {
+      showToast("Universe ID must contain digits only.");
+      return;
+    }
+    if (placeId && !/^\\d+$/.test(placeId)) {
+      showToast("Place ID must contain digits only.");
+      return;
+    }
+    if (placeId && !gameId) {
+      showToast("Enter the Universe ID together with the Place ID.");
+      return;
+    }
     if (!code.trim()) {
       showToast("Paste or upload a script first.");
       editor.focus();
       return;
     }
-    if (code.length > MAX_CHARS) {
-      showToast("Source exceeds the 800,000 character limit.");
+    if (new TextEncoder().encode(code).byteLength > MAX_SOURCE_BYTES) {
+      showToast("Source exceeds the 2 MB file-size limit.");
       return;
     }
 
@@ -375,7 +389,7 @@
       const response = await fetchApi("/api/deobfuscate", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({code, version})
+        body: JSON.stringify({code, version, gameId: gameId || null, placeId: placeId || null})
       });
       const data = await response.json().catch(() => ({}));
       if (response.status === 401) throw new Error("Access key required.");
@@ -400,6 +414,12 @@
           addLog(Number(data.unresolvedConstants).toLocaleString() + " unresolved constant placeholders remain.", "warn");
         }
         showToast(traceOnly ? "Partial trace only. VM reconstruction did not complete." : "Partial lift. Some constants remain undecoded.");
+      } else if (data.outputMode === "experimental") {
+        setStatus("EXPERIMENTAL OUTPUT · REVIEW", "error");
+        $("#outputWarning").textContent = data.warning || "This engine is experimental. Review the output for remaining obfuscation."; 
+        $("#outputWarning").hidden = false;
+        addLog("Experimental engine result returned; review the output carefully.", "warn");
+        showToast("Experimental output ready. Review before relying on it.");
       } else {
         setStatus("RECONSTRUCTED OUTPUT READY", "done");
         addLog("Reconstructed " + lineCount.toLocaleString() + " lines of source", "ok");
