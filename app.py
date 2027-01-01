@@ -400,7 +400,9 @@ async def run_deobfuscation(request: Request):
             version = detected_luraph
         else:
             unsupported_family = detect_unavailable_family(source)
-            if unsupported_family:
+            if unsupported_family == "Prometheus":
+                version = "prometheus"
+            elif unsupported_family:
                 return JSONResponse(
                     status_code=422,
                     content={
