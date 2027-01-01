@@ -356,11 +356,11 @@
     const version = $("#engineSelect").value;
     const gameId = $("#gameIdInput").value.trim();
     const placeId = $("#placeIdInput").value.trim();
-    if (gameId && !/^\\d+$/.test(gameId)) {
+    if (gameId && !/^\d+$/.test(gameId)) {
       showToast("Universe ID must contain digits only.");
       return;
     }
-    if (placeId && !/^\\d+$/.test(placeId)) {
+    if (placeId && !/^\d+$/.test(placeId)) {
       showToast("Place ID must contain digits only.");
       return;
     }
